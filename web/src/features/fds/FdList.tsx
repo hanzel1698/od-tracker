@@ -8,8 +8,8 @@ import { formatDate, formatINR, plural, todayISO } from '@/lib/format'
 import { daysToMaturity, depositValue, interestAtMaturity, isOpenDeposit, summarizeDeposits, termLabel } from '@/lib/deposits'
 import { DEPOSIT_TYPES, FD_STATUSES, type DepositType, type FixedDeposit, type OdAccount } from '@/lib/types'
 
-type Row = FixedDeposit & { ods: OdAccount[]; days: number | null; value: number }
-type SortKey = 'fd_account_no' | 'deposit_type' | 'principal' | 'interest_rate' | 'opened_on' | 'maturity_date' | 'value' | 'maturity_amount' | 'lien_marked'
+type Row = FixedDeposit & { ods: OdAccount[]; days: number | null }
+type SortKey = 'fd_account_no' | 'deposit_type' | 'principal' | 'interest_rate' | 'opened_on' | 'maturity_date' | 'maturity_amount' | 'lien_marked'
 
 const COLS: { key: SortKey; label: string; right?: boolean }[] = [
   { key: 'fd_account_no', label: 'Deposit no.' },
@@ -18,7 +18,6 @@ const COLS: { key: SortKey; label: string; right?: boolean }[] = [
   { key: 'interest_rate', label: 'Rate %', right: true },
   { key: 'opened_on', label: 'Start' },
   { key: 'maturity_date', label: 'Maturity' },
-  { key: 'value', label: 'Value now', right: true },
   { key: 'maturity_amount', label: 'At maturity', right: true },
   { key: 'lien_marked', label: 'Lien' },
 ]
@@ -85,7 +84,6 @@ export function FdList() {
       ...f,
       ods: (odsByFd.get(f.id) ?? []).map((id) => odById.get(id)).filter((o): o is OdAccount => !!o),
       days: daysToMaturity(f, today),
-      value: depositValue(f),
     }))
   }, [q.data, ods, odsByFd, today])
 
@@ -117,8 +115,8 @@ export function FdList() {
   }, [rows, type, lien, status, due, search, month, monthOf, sort])
 
   const totals = filtered.reduce(
-    (t, r) => ({ principal: t.principal + Number(r.principal ?? 0), value: t.value + r.value, maturity: t.maturity + Number(r.maturity_amount ?? 0) }),
-    { principal: 0, value: 0, maturity: 0 },
+    (t, r) => ({ principal: t.principal + Number(r.principal ?? 0), maturity: t.maturity + Number(r.maturity_amount ?? 0) }),
+    { principal: 0, maturity: 0 },
   )
   const save = (id: number, k: keyof FixedDeposit) => (v: unknown) => update.mutate({ id, patch: { [k]: v } as Partial<FixedDeposit> })
 
@@ -227,9 +225,6 @@ export function FdList() {
                       <MaturityHint days={r.days} open={isOpenDeposit(r)} />
                     </td>
                     <td className="td text-right">
-                      <EditableCell kind="money" align="right" value={r.current_value} onSave={save(r.id, 'current_value')} />
-                    </td>
-                    <td className="td text-right">
                       <EditableCell kind="money" align="right" value={r.maturity_amount} onSave={save(r.id, 'maturity_amount')} />
                     </td>
                     <td className="td">
@@ -251,7 +246,6 @@ export function FdList() {
                   </td>
                   <td className="td num text-right">{formatINR(totals.principal, { whole: true })}</td>
                   <td colSpan={3} />
-                  <td className="td num text-right">{formatINR(totals.value, { whole: true })}</td>
                   <td className="td num text-right">{formatINR(totals.maturity, { whole: true })}</td>
                   <td colSpan={3} />
                 </tr>
