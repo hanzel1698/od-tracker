@@ -3,7 +3,8 @@ import { Link, useNavigate } from 'react-router-dom'
 import { useBalances, useBranches, useLinkMaps, useOds, useUpdate } from '@/data/hooks'
 import { Button, EmptyState, Meter, PageHeader, SkeletonRows, StatusChip, cx } from '@/components/ui'
 import { EditableCell } from '@/components/EditableCell'
-import { formatINR } from '@/lib/format'
+import { SortSelect } from '@/components/SortSelect'
+import { formatDate, formatINR } from '@/lib/format'
 import { OD_CHANNELS, OD_STATUSES, type OdAccount, type OdBalance, type OdStatus } from '@/lib/types'
 
 type Row = OdAccount & { bal?: OdBalance; fdNos: string[] }
@@ -41,6 +42,8 @@ export function OdList() {
   const [branch, setBranch] = useState('')
   const [channel, setChannel] = useState('')
   const [q, setQ] = useState('')
+  const [month, setMonth] = useState('') // YYYY-MM from <input type="month">
+  const [monthOf, setMonthOf] = useState<'opened_on' | 'expiry_date'>('opened_on')
   const [sort, setSort] = useState<{ key: SortKey; asc: boolean }>({ key: 'expiry_date', asc: true })
 
   const rows: Row[] = useMemo(() => {
@@ -57,6 +60,7 @@ export function OdList() {
         if (status === 'open' && ['closed', 'rejected'].includes(r.status)) return false
         if (status && status !== 'open' && r.status !== status) return false
         if (year && r.opened_on?.slice(0, 4) !== year) return false
+        if (month && !r[monthOf]?.startsWith(month)) return false
         if (branch && r.branch_code !== branch) return false
         if (channel && r.channel !== channel) return false
         if (needle && !r.od_account_no.toLowerCase().includes(needle) && !r.fdNos.some((f) => f.toLowerCase().includes(needle))) return false
@@ -71,7 +75,7 @@ export function OdList() {
         const c = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y))
         return sort.asc ? c : -c
       })
-  }, [rows, status, year, branch, channel, q, sort])
+  }, [rows, status, year, month, monthOf, branch, channel, q, sort])
 
   const totals = filtered.reduce(
     (t, r) => ({
@@ -98,7 +102,7 @@ export function OdList() {
         }
       />
 
-      <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-5">
+      <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-8">
         <input className="input col-span-2 sm:col-span-1" placeholder="Search OD / FD no." value={q} onChange={(e) => setQ(e.target.value)} />
         <select className="input" value={status} onChange={(e) => setStatus(e.target.value as OdStatus)}>
           <option value="open">Open (not closed)</option>
@@ -129,6 +133,12 @@ export function OdList() {
             <option key={c}>{c}</option>
           ))}
         </select>
+        <select className="input" aria-label="Month applies to" value={monthOf} onChange={(e) => setMonthOf(e.target.value as typeof monthOf)}>
+          <option value="opened_on">Opened in month</option>
+          <option value="expiry_date">Expiring in month</option>
+        </select>
+        <input type="month" className="input" aria-label="Month" value={month} onChange={(e) => setMonth(e.target.value)} />
+        <SortSelect cols={COLS} sort={sort} onChange={setSort} />
       </div>
 
       {ods.isLoading ? (
@@ -232,6 +242,7 @@ export function OdList() {
                     <div className="text-xs text-slate-500">
                       {r.branch_code} · {r.channel ?? '—'} {r.fdNos.length ? `· FD ${r.fdNos.join(', ')}` : ''}
                     </div>
+                    <div className="text-xs text-slate-500">Opened {formatDate(r.opened_on)}</div>
                   </div>
                   <div onClick={(e) => e.stopPropagation()}>
                     <EditableCell kind="select" required options={OD_STATUSES} value={r.status} display={<StatusChip status={r.status} />} onSave={save(r.id, 'status')} />

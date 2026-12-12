@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useBranches, useDelete, useFds, useInsert, useLinkMaps, useOds, useUpdate } from '@/data/hooks'
 import { Button, Card, EmptyState, Field, Kpi, PageHeader, SkeletonRows, StatusChip, cx, useConfirm } from '@/components/ui'
 import { EditableCell } from '@/components/EditableCell'
+import { SortSelect } from '@/components/SortSelect'
 import { formatDate, formatINR, plural, todayISO } from '@/lib/format'
 import { daysToMaturity, depositValue, interestAtMaturity, isOpenDeposit, summarizeDeposits, termLabel } from '@/lib/deposits'
 import { DEPOSIT_TYPES, FD_STATUSES, type DepositType, type FixedDeposit, type OdAccount } from '@/lib/types'
@@ -177,20 +178,7 @@ export function FdList() {
           <option value="maturity_date">Maturing in month</option>
         </select>
         <input type="month" className="input" aria-label="Month" value={month} onChange={(e) => setMonth(e.target.value)} />
-        <select
-          className="input"
-          aria-label="Sort by"
-          value={`${sort.key}:${sort.asc ? 'asc' : 'desc'}`}
-          onChange={(e) => {
-            const [key, dir] = e.target.value.split(':')
-            setSort({ key: key as SortKey, asc: dir === 'asc' })
-          }}
-        >
-          {COLS.flatMap((c) => [
-            <option key={c.key + ':asc'} value={c.key + ':asc'}>{c.label} ▲</option>,
-            <option key={c.key + ':desc'} value={c.key + ':desc'}>{c.label} ▼</option>,
-          ])}
-        </select>
+        <SortSelect cols={COLS} sort={sort} onChange={setSort} />
       </div>
 
       {q.isLoading ? (
@@ -278,9 +266,6 @@ export function FdList() {
                 Principal <b className="num">{formatINR(totals.principal, { whole: true })}</b>
               </span>
               <span>
-                Now <b className="num">{formatINR(totals.value, { whole: true })}</b>
-              </span>
-              <span>
                 Maturity <b className="num">{formatINR(totals.maturity, { whole: true })}</b>
               </span>
             </div>
@@ -306,8 +291,8 @@ export function FdList() {
                     <div className="num">{formatINR(r.principal, { whole: true })}</div>
                   </div>
                   <div>
-                    <div className="text-xs text-slate-500">Value now</div>
-                    <div className="num">{formatINR(r.value, { whole: true })}</div>
+                    <div className="text-xs text-slate-500">Started</div>
+                    <div className="whitespace-nowrap">{formatDate(r.opened_on)}</div>
                   </div>
                   <div>
                     <div className="text-xs text-slate-500">Matures</div>
