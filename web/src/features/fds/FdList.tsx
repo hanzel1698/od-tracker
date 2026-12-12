@@ -285,10 +285,14 @@ export function FdList() {
                     {r.status === 'closed' && <div className="text-xs text-slate-500">Closed</div>}
                   </div>
                 </div>
-                <div className="mt-3 grid grid-cols-3 gap-2 text-sm">
+                <div className="mt-3 grid grid-cols-2 gap-2 text-sm">
                   <div>
                     <div className="text-xs text-slate-500">Principal</div>
                     <div className="num">{formatINR(r.principal, { whole: true })}</div>
+                  </div>
+                  <div>
+                    <div className="text-xs text-slate-500">At maturity</div>
+                    <div className="num">{formatINR(r.maturity_amount, { whole: true })}</div>
                   </div>
                   <div>
                     <div className="text-xs text-slate-500">Started</div>
