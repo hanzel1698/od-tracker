@@ -134,7 +134,7 @@ export function FdList() {
         {q.isLoading ? null : (
           <>
             <Kpi label="Open deposits" value={summary.count} sub={`Principal ${formatINR(summary.principal, { whole: true })}`} />
-            <Kpi label="Value now" value={formatINR(summary.value, { whole: true })} sub={`${formatINR(summary.maturityValue, { whole: true })} at maturity`} />
+            <Kpi label="At maturity" value={formatINR(summary.maturityValue, { whole: true })} sub={`${formatINR(summary.maturityValue - summary.principal, { whole: true })} interest`} />
             <Kpi label="Under lien" value={formatINR(summary.lienValue, { whole: true })} sub={plural(summary.lienCount, 'deposit')} />
             <Kpi label="Free" value={formatINR(summary.freeValue, { whole: true })} sub={plural(summary.freeCount, 'deposit')} />
             <Kpi label="Maturing in 30 days" value={formatINR(summary.dueSoonValue, { whole: true })} sub={plural(summary.dueSoonCount, 'deposit')} />
