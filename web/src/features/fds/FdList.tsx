@@ -73,6 +73,8 @@ export function FdList() {
   const [status, setStatus] = useState<'open' | 'closed' | ''>('open')
   const [due, setDue] = useState<'' | '30' | '90'>('')
   const [search, setSearch] = useState('')
+  const [month, setMonth] = useState('') // YYYY-MM from <input type="month">
+  const [monthOf, setMonthOf] = useState<'opened_on' | 'maturity_date'>('opened_on')
   const [sort, setSort] = useState<{ key: SortKey; asc: boolean }>({ key: 'maturity_date', asc: true })
   const [adding, setAdding] = useState(false)
 
@@ -99,6 +101,7 @@ export function FdList() {
         if (status === 'open' && !isOpenDeposit(r)) return false
         if (status === 'closed' && isOpenDeposit(r)) return false
         if (due && (r.days == null || r.days < 0 || r.days > Number(due))) return false
+        if (month && !r[monthOf]?.startsWith(month)) return false
         if (needle && !r.fd_account_no.includes(needle) && !r.ods.some((o) => o.od_account_no.includes(needle))) return false
         return true
       })
@@ -110,7 +113,7 @@ export function FdList() {
         const c = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y))
         return sort.asc ? c : -c
       })
-  }, [rows, type, lien, status, due, search, sort])
+  }, [rows, type, lien, status, due, search, month, monthOf, sort])
 
   const totals = filtered.reduce(
     (t, r) => ({ principal: t.principal + Number(r.principal ?? 0), value: t.value + r.value, maturity: t.maturity + Number(r.maturity_amount ?? 0) }),
@@ -146,7 +149,7 @@ export function FdList() {
         </div>
       )}
 
-      <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-5">
+      <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-8">
         <input className="input col-span-2 sm:col-span-1" placeholder="Search deposit / OD no." value={search} onChange={(e) => setSearch(e.target.value)} />
         <select className="input" value={status} onChange={(e) => setStatus(e.target.value as typeof status)}>
           <option value="open">Open</option>
@@ -168,6 +171,25 @@ export function FdList() {
           <option value="">Any maturity</option>
           <option value="30">Maturing in 30 days</option>
           <option value="90">Maturing in 90 days</option>
+        </select>
+        <select className="input" aria-label="Month applies to" value={monthOf} onChange={(e) => setMonthOf(e.target.value as typeof monthOf)}>
+          <option value="opened_on">Started in month</option>
+          <option value="maturity_date">Maturing in month</option>
+        </select>
+        <input type="month" className="input" aria-label="Month" value={month} onChange={(e) => setMonth(e.target.value)} />
+        <select
+          className="input"
+          aria-label="Sort by"
+          value={`${sort.key}:${sort.asc ? 'asc' : 'desc'}`}
+          onChange={(e) => {
+            const [key, dir] = e.target.value.split(':')
+            setSort({ key: key as SortKey, asc: dir === 'asc' })
+          }}
+        >
+          {COLS.flatMap((c) => [
+            <option key={c.key + ':asc'} value={c.key + ':asc'}>{c.label} ▲</option>,
+            <option key={c.key + ':desc'} value={c.key + ':desc'}>{c.label} ▼</option>,
+          ])}
         </select>
       </div>
 
