@@ -73,6 +73,8 @@ export function FdList() {
   const [status, setStatus] = useState<'open' | 'closed' | ''>('open')
   const [due, setDue] = useState<'' | '30' | '90'>('')
   const [search, setSearch] = useState('')
+  const [minAmt, setMinAmt] = useState('')
+  const [maxAmt, setMaxAmt] = useState('')
   const [month, setMonth] = useState('') // YYYY-MM from <input type="month">
   const [monthOf, setMonthOf] = useState<'opened_on' | 'maturity_date'>('opened_on')
   const [sort, setSort] = useState<{ key: SortKey; asc: boolean }>({ key: 'maturity_date', asc: true })
@@ -101,6 +103,8 @@ export function FdList() {
         if (status === 'closed' && isOpenDeposit(r)) return false
         if (due && (r.days == null || r.days < 0 || r.days > Number(due))) return false
         if (month && !r[monthOf]?.startsWith(month)) return false
+        if (minAmt && Number(r.principal ?? 0) < Number(minAmt)) return false
+        if (maxAmt && Number(r.principal ?? 0) > Number(maxAmt)) return false
         if (needle && !r.fd_account_no.includes(needle) && !r.ods.some((o) => o.od_account_no.includes(needle))) return false
         return true
       })
@@ -112,7 +116,7 @@ export function FdList() {
         const c = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y))
         return sort.asc ? c : -c
       })
-  }, [rows, type, lien, status, due, search, month, monthOf, sort])
+  }, [rows, type, lien, status, due, search, month, monthOf, minAmt, maxAmt, sort])
 
   const totals = filtered.reduce(
     (t, r) => ({ principal: t.principal + Number(r.principal ?? 0), maturity: t.maturity + Number(r.maturity_amount ?? 0) }),
@@ -177,6 +181,8 @@ export function FdList() {
         </select>
         <input type="month" className="input" aria-label="Month" value={month} onChange={(e) => setMonth(e.target.value)} />
         <SortSelect cols={COLS} sort={sort} onChange={setSort} />
+        <input type="number" min="0" className="input" placeholder="Min principal" aria-label="Minimum principal" value={minAmt} onChange={(e) => setMinAmt(e.target.value)} />
+        <input type="number" min="0" className="input" placeholder="Max principal" aria-label="Maximum principal" value={maxAmt} onChange={(e) => setMaxAmt(e.target.value)} />
       </div>
 
       {q.isLoading ? (
