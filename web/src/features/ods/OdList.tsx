@@ -42,6 +42,8 @@ export function OdList() {
   const [branch, setBranch] = useState('')
   const [channel, setChannel] = useState('')
   const [q, setQ] = useState('')
+  const [minAmt, setMinAmt] = useState('')
+  const [maxAmt, setMaxAmt] = useState('')
   const [month, setMonth] = useState('') // YYYY-MM from <input type="month">
   const [monthOf, setMonthOf] = useState<'opened_on' | 'expiry_date'>('opened_on')
   const [sort, setSort] = useState<{ key: SortKey; asc: boolean }>({ key: 'expiry_date', asc: true })
@@ -63,6 +65,8 @@ export function OdList() {
         if (month && !r[monthOf]?.startsWith(month)) return false
         if (branch && r.branch_code !== branch) return false
         if (channel && r.channel !== channel) return false
+        if (minAmt && Number(r.current_limit ?? 0) < Number(minAmt)) return false
+        if (maxAmt && Number(r.current_limit ?? 0) > Number(maxAmt)) return false
         if (needle && !r.od_account_no.toLowerCase().includes(needle) && !r.fdNos.some((f) => f.toLowerCase().includes(needle))) return false
         return true
       })
@@ -75,7 +79,7 @@ export function OdList() {
         const c = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y))
         return sort.asc ? c : -c
       })
-  }, [rows, status, year, month, monthOf, branch, channel, q, sort])
+  }, [rows, status, year, month, monthOf, branch, channel, q, minAmt, maxAmt, sort])
 
   const totals = filtered.reduce(
     (t, r) => ({
@@ -139,6 +143,8 @@ export function OdList() {
         </select>
         <input type="month" className="input" aria-label="Month" value={month} onChange={(e) => setMonth(e.target.value)} />
         <SortSelect cols={COLS} sort={sort} onChange={setSort} />
+        <input type="number" min="0" className="input" placeholder="Min limit" aria-label="Minimum limit" value={minAmt} onChange={(e) => setMinAmt(e.target.value)} />
+        <input type="number" min="0" className="input" placeholder="Max limit" aria-label="Maximum limit" value={maxAmt} onChange={(e) => setMaxAmt(e.target.value)} />
       </div>
 
       {ods.isLoading ? (
