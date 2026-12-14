@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useBranches, useDelete, useFds, useInsert, useLinkMaps, useOds, useUpdate } from '@/data/hooks'
 import { Button, Card, EmptyState, Field, Kpi, PageHeader, SkeletonRows, StatusChip, cx, useConfirm } from '@/components/ui'
@@ -9,6 +9,8 @@ import { daysToMaturity, depositValue, interestAtMaturity, isOpenDeposit, summar
 import { DEPOSIT_TYPES, FD_STATUSES, type DepositType, type FixedDeposit, type OdAccount } from '@/lib/types'
 
 type Row = FixedDeposit & { ods: OdAccount[]; days: number | null }
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
 type SortKey = 'fd_account_no' | 'deposit_type' | 'principal' | 'interest_rate' | 'opened_on' | 'maturity_date' | 'maturity_amount' | 'lien_marked'
 
 const COLS: { key: SortKey; label: string; right?: boolean }[] = [
@@ -75,7 +77,16 @@ export function FdList() {
   const [search, setSearch] = useState('')
   const [minAmt, setMinAmt] = useState('')
   const [maxAmt, setMaxAmt] = useState('')
-  const [month, setMonth] = useState('') // YYYY-MM from <input type="month">
+  const [month, setMonth] = useState('') // '01'..'12', '' = any month
+  const [years, setYears] = useState<string[]>([]) // empty = any year
+  const yearsRef = useRef<HTMLDetailsElement>(null)
+  useEffect(() => {
+    const close = (e: PointerEvent) => {
+      if (yearsRef.current && !yearsRef.current.contains(e.target as Node)) yearsRef.current.open = false
+    }
+    document.addEventListener('pointerdown', close)
+    return () => document.removeEventListener('pointerdown', close)
+  }, [])
   const [monthOf, setMonthOf] = useState<'opened_on' | 'maturity_date'>('opened_on')
   const [sort, setSort] = useState<{ key: SortKey; asc: boolean }>({ key: 'maturity_date', asc: true })
   const [adding, setAdding] = useState(false)
@@ -90,6 +101,10 @@ export function FdList() {
   }, [q.data, ods, odsByFd, today])
 
   const summary = useMemo(() => summarizeDeposits(q.data ?? [], today), [q.data, today])
+  const yearOptions = useMemo(
+    () => [...new Set(rows.map((r) => r[monthOf]?.slice(0, 4)).filter((y): y is string => !!y))].sort().reverse(),
+    [rows, monthOf],
+  )
   const asOf = useMemo(() => (q.data ?? []).map((f) => f.value_as_of).filter(Boolean).sort().pop() ?? null, [q.data])
 
   const filtered = useMemo(() => {
@@ -102,7 +117,9 @@ export function FdList() {
         if (status === 'open' && !isOpenDeposit(r)) return false
         if (status === 'closed' && isOpenDeposit(r)) return false
         if (due && (r.days == null || r.days < 0 || r.days > Number(due))) return false
-        if (month && !r[monthOf]?.startsWith(month)) return false
+        const d = r[monthOf]
+        if (month && d?.slice(5, 7) !== month) return false
+        if (years.length && !years.includes(d?.slice(0, 4) ?? '')) return false
         if (minAmt && Number(r.principal ?? 0) < Number(minAmt)) return false
         if (maxAmt && Number(r.principal ?? 0) > Number(maxAmt)) return false
         if (needle && !r.fd_account_no.includes(needle) && !r.ods.some((o) => o.od_account_no.includes(needle))) return false
@@ -116,7 +133,7 @@ export function FdList() {
         const c = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y))
         return sort.asc ? c : -c
       })
-  }, [rows, type, lien, status, due, search, month, monthOf, minAmt, maxAmt, sort])
+  }, [rows, type, lien, status, due, search, month, years, monthOf, minAmt, maxAmt, sort])
 
   const totals = filtered.reduce(
     (t, r) => ({ principal: t.principal + Number(r.principal ?? 0), maturity: t.maturity + Number(r.maturity_amount ?? 0) }),
@@ -175,11 +192,28 @@ export function FdList() {
           <option value="30">Maturing in 30 days</option>
           <option value="90">Maturing in 90 days</option>
         </select>
-        <select className="input" aria-label="Month applies to" value={monthOf} onChange={(e) => setMonthOf(e.target.value as typeof monthOf)}>
+        <select className="input" aria-label="Month applies to" value={monthOf} onChange={(e) => { setMonthOf(e.target.value as typeof monthOf); setYears([]) }}>
           <option value="opened_on">Started in month</option>
           <option value="maturity_date">Maturing in month</option>
         </select>
-        <input type="month" className="input" aria-label="Month" value={month} onChange={(e) => setMonth(e.target.value)} />
+        <select className="input" aria-label="Month" value={month} onChange={(e) => setMonth(e.target.value)}>
+          <option value="">Any month</option>
+          {MONTHS.map((m, i) => (
+            <option key={m} value={String(i + 1).padStart(2, '0')}>{m}</option>
+          ))}
+        </select>
+        <details ref={yearsRef} className="relative">
+          <summary className="input cursor-pointer list-none truncate">{years.length ? years.join(', ') : 'Any year'}</summary>
+          <div className="absolute z-10 mt-1 max-h-60 w-full min-w-32 overflow-auto rounded-lg border border-slate-200 bg-white p-2 shadow-lg dark:border-slate-700 dark:bg-slate-900">
+            {yearOptions.length ? yearOptions.map((y) => (
+              <label key={y} className="flex items-center gap-2 py-1 text-sm">
+                <input type="checkbox" className="h-4 w-4" checked={years.includes(y)} onChange={() => setYears((s) => (s.includes(y) ? s.filter((x) => x !== y) : [...s, y]))} />
+                {y}
+              </label>
+            )) : <div className="text-sm text-slate-500">No dates</div>}
+            {years.length > 0 && <button type="button" className="mt-1 text-xs text-slate-500 underline" onClick={() => setYears([])}>Clear</button>}
+          </div>
+        </details>
         <SortSelect cols={COLS} sort={sort} onChange={setSort} />
         <input type="number" min="0" className="input" placeholder="Min principal" aria-label="Minimum principal" value={minAmt} onChange={(e) => setMinAmt(e.target.value)} />
         <input type="number" min="0" className="input" placeholder="Max principal" aria-label="Maximum principal" value={maxAmt} onChange={(e) => setMaxAmt(e.target.value)} />
