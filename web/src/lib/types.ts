@@ -132,6 +132,8 @@ export interface FixedDeposit {
   installment_amount: number | null
   status: string | null
   closed_on: string | null
+  /** The FD this one's payout was rounded up into (migration 0005). */
+  reinvested_into_id: number | null
   notes: string | null
   created_at: string
   updated_at: string

@@ -5,10 +5,11 @@ import { Button, Card, EmptyState, Field, Kpi, PageHeader, SkeletonRows, StatusC
 import { EditableCell } from '@/components/EditableCell'
 import { SortSelect } from '@/components/SortSelect'
 import { formatDate, formatINR, plural, todayISO } from '@/lib/format'
-import { daysToMaturity, depositValue, interestAtMaturity, isOpenDeposit, summarizeDeposits, termLabel } from '@/lib/deposits'
+import { autoRenewals, daysToMaturity, depositValue, interestAtMaturity, isOpenDeposit, lineage, paidOutOn, suggestReinvestments, summarizeDeposits, termLabel } from '@/lib/deposits'
+import { daysBetween } from '@/lib/calc'
 import { DEPOSIT_TYPES, FD_STATUSES, type DepositType, type FixedDeposit, type OdAccount } from '@/lib/types'
 
-type Row = FixedDeposit & { ods: OdAccount[]; days: number | null }
+type Row = FixedDeposit & { ods: OdAccount[]; days: number | null; paidOut: string | null }
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
 type SortKey = 'fd_account_no' | 'deposit_type' | 'principal' | 'interest_rate' | 'opened_on' | 'maturity_date' | 'maturity_amount' | 'lien_marked'
@@ -62,6 +63,63 @@ function OdLinks({ ods }: { ods: OdAccount[] }) {
   )
 }
 
+/** When an old FD has no maturity or closed date, its OD's first expiry is when it paid out. */
+function useChainData() {
+  const fds = useFds().data ?? []
+  const ods = useOds().data ?? []
+  const { odsByFd } = useLinkMaps()
+  const today = todayISO()
+  return useMemo(() => {
+    const odById = new Map(ods.map((o) => [o.id, o]))
+    const fallback = (f: FixedDeposit) =>
+      (odsByFd.get(f.id) ?? []).map((i) => odById.get(i)?.original_expiry_date).filter((d): d is string => !!d).sort()[0] ?? null
+    const paidOut = new Map(fds.map((f) => [f.id, paidOutOn(f, today, fallback(f))]))
+    return { fds, paidOut, suggested: suggestReinvestments(fds, today, fallback) }
+  }, [fds, ods, odsByFd, today])
+}
+
+/** Where a paid-out FD's money went: pick the new FD, or accept the suggested one. */
+function ReinvestCell({ f, paidOut, fds, suggested, onSave }: { f: FixedDeposit; paidOut: string | null; fds: FixedDeposit[]; suggested?: number; onSave: (v: unknown) => void }) {
+  if (!paidOut) return <span className="text-slate-400">—</span>
+  const byId = new Map(fds.map((x) => [x.id, x]))
+  const label = (x: FixedDeposit) => `${x.fd_account_no} · ${formatINR(x.principal, { whole: true })} · ${formatDate(x.opened_on)}`
+  const options = fds
+    .filter((x) => x.id === f.reinvested_into_id || (x.id !== f.id && x.deposit_type === 'FD' && x.opened_on && Math.abs(daysBetween(paidOut, x.opened_on)) <= 90))
+    .sort((a, b) => (a.opened_on ?? '').localeCompare(b.opened_on ?? ''))
+    .map((x) => ({ value: String(x.id), label: label(x) }))
+  const target = f.reinvested_into_id != null ? byId.get(f.reinvested_into_id) : undefined
+  const sug = suggested != null ? byId.get(suggested) : undefined
+  return (
+    <div onClick={(e) => e.stopPropagation()}>
+      <EditableCell
+        kind="select"
+        options={options}
+        value={f.reinvested_into_id != null ? String(f.reinvested_into_id) : null}
+        display={
+          target ? (
+            <Link to={`/fds/${target.id}`} className="font-mono text-xs text-blue-700 hover:underline dark:text-blue-400">
+              → {target.fd_account_no}
+            </Link>
+          ) : (
+            <span className="text-xs text-red-600">Not reinvested</span>
+          )
+        }
+        onSave={(v) => onSave(v == null ? null : Number(v))}
+      />
+      {!target && sug && (
+        <button className="mt-0.5 block text-left text-xs text-blue-700 hover:underline dark:text-blue-400" onClick={() => onSave(sug.id)} title={`Suggested: ${label(sug)}`}>
+          Link → {sug.fd_account_no}?
+        </button>
+      )}
+    </div>
+  )
+}
+
+function RenewedHint({ f }: { f: FixedDeposit }) {
+  const n = autoRenewals(f)
+  return n ? <div className="text-xs text-amber-600">bank renewed ×{n}</div> : null
+}
+
 export function FdList() {
   const q = useFds()
   const ods = useOds().data ?? []
@@ -69,10 +127,11 @@ export function FdList() {
   const update = useUpdate('fixed_deposits')
   const nav = useNavigate()
   const today = todayISO()
+  const chain = useChainData()
 
   const [type, setType] = useState<DepositType | ''>('')
   const [lien, setLien] = useState<'' | 'lien' | 'free'>('')
-  const [status, setStatus] = useState<'open' | 'closed' | ''>('open')
+  const [status, setStatus] = useState<'open' | 'closed' | 'unlinked' | ''>('open')
   const [due, setDue] = useState<'' | '30' | '90'>('')
   const [search, setSearch] = useState('')
   const [minAmt, setMinAmt] = useState('')
@@ -97,8 +156,9 @@ export function FdList() {
       ...f,
       ods: (odsByFd.get(f.id) ?? []).map((id) => odById.get(id)).filter((o): o is OdAccount => !!o),
       days: daysToMaturity(f, today),
+      paidOut: chain.paidOut.get(f.id) ?? null,
     }))
-  }, [q.data, ods, odsByFd, today])
+  }, [q.data, ods, odsByFd, today, chain])
 
   const summary = useMemo(() => summarizeDeposits(q.data ?? [], today), [q.data, today])
   const yearOptions = useMemo(
@@ -116,6 +176,7 @@ export function FdList() {
         if (lien === 'free' && r.lien_marked) return false
         if (status === 'open' && !isOpenDeposit(r)) return false
         if (status === 'closed' && isOpenDeposit(r)) return false
+        if (status === 'unlinked' && (!r.paidOut || r.reinvested_into_id != null)) return false
         if (due && (r.days == null || r.days < 0 || r.days > Number(due))) return false
         const d = r[monthOf]
         if (month && d?.slice(5, 7) !== month) return false
@@ -134,6 +195,8 @@ export function FdList() {
         return sort.asc ? c : -c
       })
   }, [rows, type, lien, status, due, search, month, years, monthOf, minAmt, maxAmt, sort])
+  // payouts of the last 60 days still sitting in savings
+  const idle = rows.filter((r) => r.paidOut && r.reinvested_into_id == null && daysBetween(r.paidOut, today) <= 60)
 
   const totals = filtered.reduce(
     (t, r) => ({ principal: t.principal + Number(r.principal ?? 0), maturity: t.maturity + Number(r.maturity_amount ?? 0) }),
@@ -169,11 +232,23 @@ export function FdList() {
         </div>
       )}
 
+      {idle.length > 0 && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+          <span>
+            {plural(idle.length, 'FD')} paid out in the last 60 days ({formatINR(idle.reduce((t, r) => t + Number(r.maturity_amount ?? r.principal ?? 0), 0), { whole: true })}) not linked to a new FD yet.
+          </span>
+          <Button size="sm" variant="secondary" onClick={() => setStatus('unlinked')}>
+            Show them
+          </Button>
+        </div>
+      )}
+
       <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-8">
         <input className="input col-span-2 sm:col-span-1" placeholder="Search deposit / OD no." value={search} onChange={(e) => setSearch(e.target.value)} />
         <select className="input" value={status} onChange={(e) => setStatus(e.target.value as typeof status)}>
           <option value="open">Open</option>
           <option value="closed">Closed</option>
+          <option value="unlinked">Matured, not reinvested</option>
           <option value="">All</option>
         </select>
         <select className="input" value={lien} onChange={(e) => setLien(e.target.value as typeof lien)}>
@@ -237,6 +312,7 @@ export function FdList() {
                     </th>
                   ))}
                   <th className="th">Secures OD</th>
+                  <th className="th">Reinvested into</th>
                   <th className="th">Status</th>
                 </tr>
               </thead>
@@ -259,6 +335,7 @@ export function FdList() {
                     </td>
                     <td className="td">
                       <EditableCell kind="date" value={r.opened_on} onSave={save(r.id, 'opened_on')} />
+                      <RenewedHint f={r} />
                     </td>
                     <td className="td">
                       <EditableCell kind="date" value={r.maturity_date} onSave={save(r.id, 'maturity_date')} />
@@ -274,6 +351,9 @@ export function FdList() {
                       <OdLinks ods={r.ods} />
                     </td>
                     <td className="td">
+                      <ReinvestCell f={r} paidOut={r.paidOut} fds={chain.fds} suggested={chain.suggested.get(r.id)} onSave={save(r.id, 'reinvested_into_id')} />
+                    </td>
+                    <td className="td">
                       <EditableCell kind="select" options={FD_STATUSES} value={r.status} onSave={save(r.id, 'status')} />
                     </td>
                   </tr>
@@ -287,7 +367,7 @@ export function FdList() {
                   <td className="td num text-right">{formatINR(totals.principal, { whole: true })}</td>
                   <td colSpan={3} />
                   <td className="td num text-right">{formatINR(totals.maturity, { whole: true })}</td>
-                  <td colSpan={3} />
+                  <td colSpan={4} />
                 </tr>
               </tfoot>
             </table>
@@ -338,6 +418,12 @@ export function FdList() {
                     <MaturityHint days={r.days} open={isOpenDeposit(r)} />
                   </div>
                 </div>
+                <RenewedHint f={r} />
+                {r.paidOut && (
+                  <div className="mt-2 text-xs">
+                    <ReinvestCell f={r} paidOut={r.paidOut} fds={chain.fds} suggested={chain.suggested.get(r.id)} onSave={save(r.id, 'reinvested_into_id')} />
+                  </div>
+                )}
                 {r.ods.length > 0 && (
                   <div className="mt-2 text-xs text-slate-500">
                     Secures <OdLinks ods={r.ods} />
@@ -435,6 +521,7 @@ export function FdDetail() {
   const del = useDelete('fixed_deposits')
   const confirm = useConfirm()
   const nav = useNavigate()
+  const chain = useChainData()
 
   if (q.isLoading) return <SkeletonRows />
   if (!fd) return <EmptyState title="Deposit not found" />
@@ -443,6 +530,7 @@ export function FdDetail() {
   const days = daysToMaturity(fd, todayISO())
   const interest = interestAtMaturity(fd)
   const branchOpts = branches.map((b) => ({ value: b.code, label: `${b.code} · ${b.name}` }))
+  const chainFds = lineage(fd.id, chain.fds)
 
   return (
     <div className="mx-auto max-w-3xl">
@@ -554,6 +642,37 @@ export function FdDetail() {
           </div>
         </div>
       </Card>
+      {fd.deposit_type === 'FD' && (
+        <Card title="Chain" className="mt-4">
+          {chain.paidOut.get(fd.id) && (
+            <div className="mb-3 flex items-center gap-2 text-sm">
+              <span className="text-slate-500">Paid out {formatDate(chain.paidOut.get(fd.id))}, reinvested into</span>
+              <ReinvestCell f={fd} paidOut={chain.paidOut.get(fd.id) ?? null} fds={chain.fds} suggested={chain.suggested.get(fd.id)} onSave={save('reinvested_into_id')} />
+            </div>
+          )}
+          {chainFds.length < 2 ? (
+            <EmptyState title="Not linked to other FDs">Link the FD this one's payout went into, or open an earlier FD and link it to this one.</EmptyState>
+          ) : (
+            <ol className="divide-y divide-slate-200 dark:divide-slate-800">
+              {chainFds.map((c) => (
+                <li key={c.id} className={cx('flex items-center justify-between gap-2 py-2 text-sm', c.id === fd.id && 'font-semibold')}>
+                  <Link to={`/fds/${c.id}`} className="font-mono text-blue-700 hover:underline dark:text-blue-400">
+                    {c.fd_account_no}
+                  </Link>
+                  <span className="flex items-center gap-3 text-xs text-slate-500">
+                    <span className="num">{formatINR(c.principal, { whole: true })}</span>
+                    <span>
+                      {formatDate(c.opened_on)} → {formatDate(chain.paidOut.get(c.id) ?? c.maturity_date)}
+                    </span>
+                    {autoRenewals(c) > 0 && <span className="text-amber-600">bank renewed ×{autoRenewals(c)}</span>}
+                    <span>{c.reinvested_into_id != null ? `→ ${chain.fds.find((x) => x.id === c.reinvested_into_id)?.fd_account_no ?? ''}` : isOpenDeposit(c) && !chain.paidOut.get(c.id) ? 'running' : 'not reinvested'}</span>
+                  </span>
+                </li>
+              ))}
+            </ol>
+          )}
+        </Card>
+      )}
       <Card title="Secures" className="mt-4">
         {!linked.length ? (
           <EmptyState title="Not linked to any OD">This deposit is free to be used for a new OD.</EmptyState>
